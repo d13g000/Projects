@@ -4,7 +4,7 @@
 --
 -- MySQL 8.0.16 or later adaptation:
 --   * Replace the double quotes around the database name with backticks.
---   * Replace the psql \connect command with USE `invoice_payments_overdue_balances.db`;
+--   * Replace the psql \connect command with USE `invoice_payments_overdue_balances`;
 --   * Replace each GENERATED ALWAYS AS IDENTITY with AUTO_INCREMENT.
 --   * Run the adapted script with the mysql client. MySQL 8.0.16 or later
 --     enforces the CHECK constraints below.
