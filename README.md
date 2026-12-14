@@ -1,6 +1,8 @@
-# SQL_Projects
+# Projects
 
-SQL projects to complement the CS50 SQL course. Activate the project environment before starting:
+Projects to complement courses.
+
+Activate the project environment before starting:
 
 ```sh
 conda activate sql-learning
