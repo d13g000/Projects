@@ -270,6 +270,82 @@ Exit `psql` with `\q`. When you have finished working, stop the server from the 
 pg_ctl -D "$HOME/postgresql/data" stop
 ```
 
+### Exercise 3: Export the invoice report to CSV using Python
+
+Use Python to query the invoice-level view and save one row per invoice to a CSV file. The view must already have been created in Exercise 2, and the PostgreSQL server must be running. The view uses the fixed reporting date of 2026-12-12.
+
+The script connects as `postgres` (admin) by default and prompts for the PostgreSQL password without displaying it. The password is not saved by the script. It writes `invoice_reporting_2026_12_12.csv` in the current directory, including column headers, ordered by customer and invoice ID. A successful export replaces an existing file of that name; a failed export leaves the existing file unchanged.
+
+#### Create a report-only user
+
+An administrator can create a separate PostgreSQL login that can read the view without direct access to its source tables. First connect as `postgres` to the invoice database and make sure the view from Exercise 2 exists. Enter these commands inside `psql`:
+
+```sql
+-- start and confirm server is working
+pg_ctl -D "$HOME/postgresql/data" -l "$HOME/postgresql/server.log" -o "-h 127.0.0.1 -p 5432" start
+
+pg_isready -h 127.0.0.1 -p 5432
+
+-- connect to database (using admin password)
+psql 'postgresql://postgres@127.0.0.1:5432/invoice_payments_overdue_balances'
+
+-- Create the role with login disabled while its password is set.
+CREATE ROLE "Diego" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+
+-- confirm user creation
+\du
+
+-- Enter the password twice when prompted; it is not shown on screen.
+\password "Diego"
+-- password set to p455w0rd
+
+-- Enable login and grant access to the report view.
+ALTER ROLE "Diego" LOGIN;
+GRANT CONNECT ON DATABASE invoice_payments_overdue_balances TO "Diego";
+GRANT USAGE ON SCHEMA public TO "Diego";
+GRANT SELECT ON public.invoice_reporting_2026_12_12 TO "Diego";
+```
+
+PostgreSQL role names are case-sensitive when quoted, so use `Diego` exactly as shown. The view owner must retain access to its source tables, and the view must use the default owner-based permissions.
+
+Before treating the login as report-only, check its effective privileges as an administrator. The view result should be `true`/`t`. Table privelages should be `false`/`f`.
+
+```sql
+-- confirm access to view only
+SELECT has_table_privilege('Diego', 'public.invoice_reporting_2026_12_12', 'SELECT') AS can_read_view;
+
+SELECT table_name, privilege,
+       has_table_privilege('Diego', format('public.%I', table_name), privilege) AS allowed
+FROM (VALUES ('customers'), ('invoices'), ('payments')) AS tables(table_name)
+CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'),
+                   ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) AS privileges(privilege)
+ORDER BY table_name, privilege;
+```
+
+```sql
+-- Confirm limited access for user "Diego"
+-- quit current session
+\q
+
+-- enter database (using p455w0rd when prompted)
+psql 'postgresql://Diego@127.0.0.1:5432/invoice_payments_overdue_balances'
+
+-- although tables appear these cannot be accessed by the user 
+\dt
+SELECT * FROM customers; --(ERROR: permission denied)
+
+\dv
+SELECT * FROM invoice_reporting_2026_12_12; 
+```
+
+Exit `psql` with `\q`, then run the same export in the terminal as the report-only user:
+
+```sh
+python export_invoice_report.py --user Diego
+```
+
+The script prompts for Diego's password and produces the same report as the administrator. 
+
 ### MySQL adaptation
 
 To adapt the schema script for MySQL 8.0.16 or later, replace the double quotes around the database name with backticks, replace `\connect` with ``USE `invoice_payments_overdue_balances`;``, and replace each `GENERATED ALWAYS AS IDENTITY` with `AUTO_INCREMENT`. Run the adapted script with the MySQL client. MySQL 8.0.16 or later enforces the `CHECK` constraints used for positive amounts.
