@@ -116,7 +116,8 @@ WITH payments_by_invoice AS (
     LEFT JOIN payments_by_invoice AS p ON p.invoice_id = i.invoice_id
     WHERE i.invoice_date <= DATE '2026-12-12'
 )
-SELECT customer_id, customer_name, SUM(balance_cents) AS overdue_cents
+SELECT customer_id, customer_name, SUM(balance_cents) AS overdue_cents,
+       MAX(balance_cents) AS largest_invoice_cents
 FROM invoice_balances
 WHERE balance_cents > 0 AND due_date < DATE '2026-12-12'
 GROUP BY customer_id, customer_name

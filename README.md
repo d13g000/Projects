@@ -197,7 +197,7 @@ ORDER BY b.sort_order;
 
 #### 6. Customers with the largest overdue balances
 
-Add each customer’s positive overdue invoice balances and sort from largest to smallest. Credits are retained in the invoice report but do not reduce other overdue invoices.
+Add each customer’s positive overdue invoice balances and show their largest individual overdue invoice. Sort from largest customer balance to smallest. Credits are retained in the invoice report but do not reduce other overdue invoices.
 
 ```sql
 WITH payments_by_invoice AS (
@@ -215,7 +215,8 @@ WITH payments_by_invoice AS (
     LEFT JOIN payments_by_invoice AS p ON p.invoice_id = i.invoice_id
     WHERE i.invoice_date <= DATE '2026-12-12'
 )
-SELECT customer_id, customer_name, SUM(balance_cents) AS overdue_cents
+SELECT customer_id, customer_name, SUM(balance_cents) AS overdue_cents,
+       MAX(balance_cents) AS largest_invoice_cents
 FROM invoice_balances
 WHERE balance_cents > 0 AND due_date < DATE '2026-12-12'
 GROUP BY customer_id, customer_name
@@ -280,15 +281,17 @@ The script connects as `postgres` (admin) by default and prompts for the Postgre
 
 An administrator can create a separate PostgreSQL login that can read the view without direct access to its source tables. First connect as `postgres` to the invoice database and make sure the view from Exercise 2 exists. Enter these commands inside `psql`:
 
-```sql
--- start and confirm server is working
+```sh
+# start and confirm server is working
 pg_ctl -D "$HOME/postgresql/data" -l "$HOME/postgresql/server.log" -o "-h 127.0.0.1 -p 5432" start
 
 pg_isready -h 127.0.0.1 -p 5432
 
--- connect to database (using admin password)
+# connect to database (using admin password)
 psql 'postgresql://postgres@127.0.0.1:5432/invoice_payments_overdue_balances'
+```
 
+```sql
 -- Create the role with login disabled while its password is set.
 CREATE ROLE "Diego" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
 
@@ -324,9 +327,6 @@ ORDER BY table_name, privilege;
 
 ```sql
 -- Confirm limited access for user "Diego"
--- quit current session
-\q
-
 -- enter database (using p455w0rd when prompted)
 psql 'postgresql://Diego@127.0.0.1:5432/invoice_payments_overdue_balances'
 
@@ -345,6 +345,31 @@ python export_invoice_report.py --user Diego
 ```
 
 The script prompts for Diego's password and produces the same report as the administrator. 
+
+### Exercise 4: Compare dated reports and prioritise review
+
+This exercise compares a new report with the latest earlier saved report, then investigates overdue balances, payment behaviour and data quality. The existing Exercise 3 exporter stays available for the original fixed-date view. Use an administrator account for this exercise because the analyses read the source tables; Diego's report-only role does not have that access.
+
+Start PostgreSQL, activate `sql-learning`, and run the new script from the repository root in the terminal:
+
+```sh
+conda activate sql-learning
+python invoice_payments_overdue_balances/generate_dated_report.py --date 2026-12-16 --user postgres
+```
+
+Enter the administrator password when prompted. The script selects the latest earlier `invoice_reporting_YYYY_MM_DD.csv` in the project folder (the existing 2026-12-12 CSV is the initial baseline for the example). It creates a dated invoice CSV, `reporting_page_YYYY_MM_DD.md` and `decision_memo_YYYY_MM_DD.md`. Existing files are never replaced: move or rename all outputs for that date before rerunning. If no earlier CSV exists, create an initial snapshot first with `--baseline` and its desired `--date`; a baseline run creates only the CSV.
+
+The comparison covers invoices and payments through each reporting date, inclusive. It reconciles the change in signed balances using new invoices, period payments and any adjustment caused by changes to earlier source records. Newly overdue balances are shown separately using their current balances after payments; they are not added a second time to the signed-balance reconciliation. A due date becomes overdue the following day. Credits remain negative and do not offset other overdue invoices in the customer ranking.
+
+The reporting page lists customers by share of positive overdue balances and cumulative share, individual overdue invoices, fully settled and still-open invoices, investigation signals and a billed-minus-payments reconciliation. Settlement is the first date cumulative payments reach the invoice amount; multiple payments on the same day are grouped. An allocation count greater than one is a review signal, not necessarily an error. Reconciliation checks arithmetic, not whether all source records are complete or correct.
+
+A worked example based on the fictional seed data is available in [the 16 December reporting page](invoice_payments_overdue_balances/examples/reporting_page_2026_12_16.md) and [decision memo](invoice_payments_overdue_balances/examples/decision_memo_2026_12_16.md) within the [examples] folder. These examples use the saved 12 December CSV and do not access the live database.
+
+#### Running the analyses in DBeaver
+
+Start the server, create a PostgreSQL connection in DBeaver for `127.0.0.1`, port `5432`, database `invoice_payments_overdue_balances`, and the administrator user. Open [reporting_analysis.sql](invoice_payments_overdue_balances/reporting_analysis.sql) in that connection's SQL Editor. For each numbered analysis, edit the dates in its `settings` CTE, place the cursor within the statement, and choose **SQL Editor → Execute SQL Statement**. Repeat for the comparison, period events, customer priority, individual invoices, settled invoices, open invoices, investigation signals and reconciliation. Results appear in DBeaver's results pane. See [DBeaver's SQL execution guide](https://dbeaver.com/docs/dbeaver/SQL-Execution/) for its editor controls.
+
+DBeaver's date comparison reconstructs both dates from the current database; if historical source records were edited or removed, it can differ from the Python report's comparison with the saved earlier CSV. DBeaver runs these SQL analyses, while the Python command writes the dated CSV and Markdown documents. The setup script contains `psql` commands such as `\connect`, so run it using the Exercise 1 terminal command rather than executing the whole file as ordinary DBeaver SQL.
 
 ### MySQL adaptation
 
